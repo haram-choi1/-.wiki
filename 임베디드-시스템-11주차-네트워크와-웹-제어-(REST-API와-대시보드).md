@@ -157,8 +157,13 @@
 * 프론트엔드 동작을 위해 `dashboard.js`에서 비동기 함수인 `async/await` 문법과 `fetch("/api/status")`를 사용하여 서버의 상태 데이터를 가져온 뒤, `querySelector`를 통해 화면(DOM)의 텍스트 값을 역동적으로 갱신한다.
 * 다수의 웹 요청이 중복되어 쌓이지 않도록, 이전 조회가 완전히 끝난 후 `window.setTimeout`을 활용해 2초마다 다음 조회를 시작하는 고정 주기 폴링(Polling) 구조로 구현한다.
 
-> 📸 **[캡처 삽입 위치 6: HTML/JS 코드 구현 및 브라우저 초기 대시보드 화면]**  
-> *(app.py 라우팅 코드, index.html 뼈대, dashboard.js 상태 갱신/폴링 코드 및 접속 화면 캡처)*
+<img width="1279" height="799" alt="image" src="https://github.com/user-attachments/assets/11bc284d-dfe5-48b6-99e7-68a390219538" />
+
+> HTML/JS 코드 구현 및 브라우저 초기 대시보드 화면  
+
+<img width="703" height="343" alt="image" src="https://github.com/user-attachments/assets/c803a1a3-5fb0-40da-9ed4-d2f854c671cc" />
+<img width="726" height="659" alt="image" src="https://github.com/user-attachments/assets/3ec966aa-94b9-4e9b-ac0d-a4cc0341dd22" />
+> app.py 라우팅 코드, index.html 뼈대, dashboard.js 상태 갱신/폴링 코드 및 접속 화면
 
 ### 4.2 LED 제어 API(POST `/api/led`) 입력 검증 및 Queue 연동
 * 클라이언트의 제어 명령을 수신하기 위해 `POST /api/led` 라우트를 구현한다.
