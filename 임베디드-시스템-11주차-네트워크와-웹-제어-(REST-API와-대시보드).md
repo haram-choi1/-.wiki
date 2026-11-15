@@ -17,6 +17,7 @@
 
 <img width="1137" height="709" alt="image" src="https://github.com/user-attachments/assets/66b8a9c7-f7a3-4d7f-8807-9f160ccf1eba" />
 >  **[1: 하드웨어 회로 구성]**  
+
 <html>
 <body>
 <!--StartFragment--><html><head></head><body>
