@@ -105,23 +105,28 @@
 * `ss -ltnp | grep 5000` 명령어로 5000번 포트의 대기(LISTEN) 상태를 확인한다. 서버 실행 전에는 대기 상태가 표시되지 않는다.
 * 같은 네트워크에 연결된 노트북 등 다른 기기에서 `ping 192.168.x.x`로 네트워크 도달 여부를 점검하고, `curl` 명령어를 통해 HTTP 통신 가능 여부를 사전 점검한다.
 
-> **[캡처 삽입 위치 2: 터미널 IP 확인 및 접속 점검 화면]**  
-> *(라즈베리파이 IP 확인 명령어 실행 결과 및 노트북 터미널에서 ping, curl을 날려본 결과 캡처)*
+<img width="257" height="20" alt="image" src="https://github.com/user-attachments/assets/668ff736-6ed6-4d2b-a367-42a56cfb54b3" />
+> 터미널 IP 확인 및 접속 점검 화면
+
+<img width="787" height="221" alt="image" src="https://github.com/user-attachments/assets/d9857852-9519-4040-8b3c-2d8c1296ec92" />
+> 라즈베리파이 IP 확인 명령어 실행 결과 및 노트북 터미널에서 ping, curl을 날려본 결과 화면
 
 ### 3.2 미션 1: `/health`, `/api/status` 구현 및 localhost 테스트
 * **/health 라우팅:** 가장 기본적인 Flask 앱을 생성하고, `GET /health` 요청 시 `{"status": "ok", "service": "embedded-web"}` 형태의 JSON 데이터와 상태 코드 200을 반환하도록 구현한다.
 * **/api/status 구현:** 라즈베리파이 장치의 현재 센서 및 LED 상태(`system_state`)를 반환한다. 센서 수집 스레드 등과 자원을 공유하므로 동시성 문제를 방지하기 위해 `threading.Lock`(`state_lock`)을 사용한다. `with state_lock:` 구문 안에서 공유 딕셔너리의 사본(snapshot)을 안전하게 만든 뒤 `jsonify`로 반환한다.
 * 구현 완료 후 라즈베리파이 내부 터미널에서 `curl http://127.0.0.1:5000/api/status`를 호출하여 정상 응답을 확인한다.
 
-> **[캡처 삽입 위치 3: /health 및 /api/status 코드 구현과 로컬 테스트 결과]**  
-> *(Flask 라우팅 코드 부분 및 라즈베리파이 로컬(127.0.0.1) 터미널에서 curl 실행 시 응답받은 JSON 캡처)*
+<img width="749" height="700" alt="image" src="https://github.com/user-attachments/assets/f8cebd79-1f0c-4e83-8961-5432ae467235" />
+> /health 및 /api/status 코드 구현과 로컬 테스트 결과 화면
+> Flask 라우팅 코드 부분 및 라즈베리파이 로컬(127.0.0.1) 터미널에서 curl 실행 시 응답받은 JSON 화면
 
 ### 3.3 미션 2: 외부 기기(노트북 브라우저/curl) 접속 테스트
 * 기본적으로 Flask 개발 서버는 로컬(127.0.0.1) 접속만 허용한다. 외부 기기에서 접속할 수 있도록 메인 실행부에서 `app.run(host="0.0.0.0", port=5000, debug=False)`로 설정하여 모든 인터페이스에서의 수신을 허용한다.
 * 같은 Wi-Fi에 연결된 노트북 브라우저 또는 터미널(curl)에서 `http://[라즈베리파이IP]:5000/api/status`로 접속하여 외부 통신이 정상적으로 이루어짐을 확인한다.
 
-> **[캡처 삽입 위치 4: app.run 설정 및 노트북 외부 접속 테스트]**  
-> *(host="0.0.0.0" 설정 코드 및 외부 노트북 브라우저/터미널에서 IP 주소로 접속해 확인한 결과 화면 캡처)*
+<img width="622" height="307" alt="image" src="https://github.com/user-attachments/assets/6169e7e0-55ae-4544-842e-e3b52499e880" />
+>  app.run 설정 및 노트북 외부 접속 테스트
+> host="0.0.0.0" 설정 코드 및 외부 노트북 브라우저/터미널에서 IP 주소로 접속해 확인한 결과 화면
 
 ### 3.4 미션 3: `/api/readings` API 응답과 SQLite 최신 기록 비교
 * **DB 조회 API 구현:** `GET /api/readings`를 구현하여 SQLite 데이터베이스에 저장된 센서 최신 기록을 JSON 배열 형식으로 반환한다.
@@ -130,10 +135,16 @@
   * SQL 인젝션을 막기 위해 매개변수 바인딩(`LIMIT ?`, `(limit,)`) 방식으로 쿼리를 실행한다.
 * **비교 검증:** 노트북 터미널에서 `curl -s http://[라즈베리파이IP]:5000/api/readings?limit=5 | python -m json.tool` 명령어를 사용해 응답받은 JSON 데이터를 들여쓰기 형태로 출력한다. 이 결과가 DB 브라우저 프로그램 등으로 직접 조회한 SQLite 최신 5행 레코드와 정확히 일치하는지 교차 확인한다.
 
-> **[캡처 삽입 위치 5: /api/readings 구현 및 SQLite 데이터 비교 결과]**  
-> *(DB 조회 라우팅 코드, 터미널에서 curl limit=5로 받아온 JSON 출력 결과, 실제 SQLite DB 테이블의 최신 5행 데이터 캡처 비교)*
-<img width="623" height="168" alt="image" src="https://github.com/user-attachments/assets/4ab0c41d-519f-45ff-8035-fe2d9db5a5b6" />
+<img width="626" height="527" alt="image" src="https://github.com/user-attachments/assets/5cea2a90-bff7-4652-8aef-dec6096a338c" />
+> /api/readings 구현 및 SQLite 데이터 비교 결과 화면
+
+<img width="545" height="160" alt="image" src="https://github.com/user-attachments/assets/cdbd24eb-a581-41e3-bfd9-d44e11f2ea74" />
+> DB 조회 라우팅 코드, 터미널에서 curl limit=5로 받아온 JSON 출력 결과, 실제 SQLite DB 테이블의 최신 5행 데이터 비교
 
 ---
+
+
+
+<img width="623" height="168" alt="image" src="https://github.com/user-attachments/assets/4ab0c41d-519f-45ff-8035-fe2d9db5a5b6" />
 
 <img width="499" height="140" alt="image" src="https://github.com/user-attachments/assets/f238d506-340d-4c31-b2ca-790477294df1" />
