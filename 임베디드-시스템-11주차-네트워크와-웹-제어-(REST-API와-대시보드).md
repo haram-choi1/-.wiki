@@ -616,6 +616,38 @@ def api_led():
 * **모드 충돌 방어:** 명령을 큐에 넣기 전, 현재 상태의 `mode`가 `MANUAL`인지 확인한다. 만약 `AUTO` 모드라면 명령을 거부하고 `409 Conflict` 상태 코드를 반환한다.
 * **큐 포화 방어:** 큐의 최대 크기(maxsize)가 가득 차서 더 이상 명령을 수용할 수 없을 때 발생하는 `Full` 예외를 `try-except`문으로 잡아내어, 서버 다운을 막고 `503 Service Unavailable` 상태 코드로 응답한다.
 
+```mermaid
+flowchart TD
+    A["LED ON / OFF 버튼 클릭"] --> B["POST /api/led"]
+    B --> C{"입력값이 on 또는 off인가?"}
+
+    C -->|아니오| D["400 Bad Request"]
+    C -->|예| E{"MANUAL 모드인가?"}
+
+    E -->|아니오| F["409 Conflict"]
+    E -->|예| G["SET_LED 명령 객체 생성"]
+
+    G --> H{"Queue 등록 성공 여부"}
+
+    H -->|실패| I["503 Service Unavailable"]
+    H -->|성공| J["명령 대기열 등록 완료"]
+
+    J --> K["202 Accepted 응답"]
+    J --> L["장치 워커가 명령 추출"]
+
+    L --> M["GPIO17 LED 제어"]
+    M --> N["Lock 획득 및 공유 상태 갱신"]
+    N --> O["task_done 및 다음 명령 대기"]
+
+    classDef error fill:#ffe4e4,stroke:#d77b7b,color:#333
+    classDef success fill:#e3f5e7,stroke:#75aa83,color:#333
+
+    class D,F,I error
+    class K success
+```
+
+> 입력값 검증, 모드 충돌 방어 및 Queue 기반 비동기 LED 제어 흐름
+
 ### 5.4 [실습] 브라우저 제어 버튼 이벤트 연결 및 명령 전송
 
 * 프론트엔드(`dashboard.js`)에서 사용자가 대시보드의 `LED ON`, `LED OFF` 버튼을 클릭할 때 작동하는 이벤트를 구현한다.
@@ -750,6 +782,31 @@ def log_request(response):
   * 라즈베리파이에서 동작 중인 Flask 서버 프로세스(`app.py`)를 임의로 중단(Ctrl+C)시킨다.
   * 브라우저의 비동기 `fetch`가 통신에 실패하여, 대시보드 화면 하단에 '연결 오류' 메시지가 올바르게 출력되는지 확인한다.
   * 다시 Flask 서버를 재가동한다. 이때 브라우저에서 '새로고침(F5)'을 누르지 않더라도, `dashboard.js`에 구현된 2초 주기 폴링(Polling)이 스스로 서버와 재연결하여 최신 데이터를 받아오고 에러 화면이 정상 갱신 상태로 자동 복구됨을 확인한다.
+
+```mermaid
+flowchart TD
+    A["대시보드 실행"] --> B["GET /api/status"]
+    B --> C{"서버 응답 성공 여부"}
+
+    C -->|실패| D["fetch 오류 또는 HTTP 오류"]
+    D --> E["연결 오류 메시지 출력"]
+    E --> F["폴링 동작 유지"]
+    F --> G["2초 대기"]
+    G --> B
+
+    C -->|성공| H["JSON 데이터 수신"]
+    H --> I["온도 / 습도 / 센서 상태 갱신"]
+    I --> J["정상적인 데이터 조회"]
+    J --> G
+
+    classDef error fill:#ffe4e4,stroke:#d77b7b,color:#333
+    classDef success fill:#e3f5e7,stroke:#75aa83,color:#333
+
+    class D,E error
+    class H,I,J success
+```
+
+> 서버 중단 시 폴링 유지 및 서버 재가동 후 자동 복구 과정
 
 > 장애 재현 및 복구 결과 캡처 
 
