@@ -171,8 +171,229 @@
 * 수신된 JSON 본문에서 `state` 값을 추출한 뒤, 허용 목록(화이트리스트) 기반 입력값 검증을 수행한다. `on`이나 `off` 이외의 잘못된 값(예: `blink`)이 들어오면 상태 코드 `400 Bad Request`를 반환하고 즉시 거절한다.
 * 유효한 명령일 경우 딕셔너리(`SET_LED`) 형태로 명령 객체를 만들어 `command_queue.put`을 통해 백그라운드 장치 워커의 대기열에 넣고, 접수 완료를 뜻하는 `202 Accepted`를 클라이언트에 응답한다.
 
-> 📸 **[캡처 삽입 위치 7: /api/led 입력 검증 및 큐 연동 로직 구현 코드]**  
-> *(Flask POST 요청 처리 및 Queue.put 관련 방어 코드 캡처)*
+`app.py` (메인 웹 서버 및 API 라우팅)
+
+```python
+from flask import Flask, jsonify, request, render_template, g
+from threading import Lock
+import sqlite3
+import threading
+from queue import Queue, Full
+import logging
+from time import monotonic
+from device_worker import hardware_worker
+
+# 로깅 설정 (터미널에 접속 기록 남기기)
+logging.basicConfig(level=logging.INFO)
+
+app = Flask(__name__)
+state_lock = Lock()
+
+# 시스템 초기 상태 (공유 상태)
+system_state = {
+    "temperature": None,
+    "humidity": None,
+    "sensor_status": "INIT",
+    "led_state": "off",
+    "updated_at": None,
+    "mode": "MANUAL"
+}
+
+# 제어 명령 대기열 (최대 10개)
+command_queue = Queue(maxsize=10)
+
+# 백그라운드 하드웨어 제어 스레드 실행
+worker_thread = threading.Thread(
+    target=hardware_worker, 
+    args=(command_queue, system_state, state_lock), 
+    daemon=True
+)
+worker_thread.start()
+
+# --- [로깅 훅 (요청/응답 시간 측정)] ---
+@app.before_request
+def start_timer():
+    g.started = monotonic()
+
+@app.after_request
+def log_request(response):
+    elapsed_ms = (monotonic() - g.started) * 1000
+    logging.info("%s %s %s %.1fms", request.method, request.path, response.status_code, elapsed_ms)
+    return response
+
+# --- [API 라우팅] ---
+@app.get("/")
+def dashboard():
+    return render_template("index.html")
+
+@app.get("/health")
+def health():
+    return jsonify(status="ok", service="embedded-web"), 200
+
+@app.get("/api/status")
+def api_status():
+    with state_lock:
+        snapshot = system_state.copy()
+    return jsonify(snapshot), 200
+
+@app.get("/api/readings")
+def api_readings():
+    limit = min(request.args.get("limit", 20, type=int), 100)
+    with sqlite3.connect("sensors.db") as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("""
+            SELECT timestamp, temperature, humidity, status
+            FROM readings
+            ORDER BY timestamp DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+    return jsonify([dict(row) for row in rows])
+
+@app.post("/api/led")
+def api_led():
+    body = request.get_json(silent=True) or {}
+    state = body.get("state")
+    
+    if state not in {"on", "off"}:
+        return jsonify(error="state must be on or off"), 400
+        
+    with state_lock:
+        snapshot = system_state.copy()
+        
+    if snapshot["mode"] != "MANUAL":
+        return jsonify(error="manual mode required"), 409
+        
+    command = {
+        "type": "SET_LED",
+        "state": state,
+        "source": "browser"
+    }
+    
+    try:
+        command_queue.put(command, timeout=0.2)
+        return jsonify(accepted=True), 202
+    except Full:
+        return jsonify(error="command queue full"), 503
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=False)
+
+```
+
+`device_worker.py` (실제 LED 하드웨어 제어)
+
+```python
+import time
+from gpiozero import LED
+
+def hardware_worker(command_queue, system_state, state_lock):
+    led = LED(17) # GPIO 17번 핀 (LED)
+    
+    while True:
+        command = command_queue.get()
+        if command is None:
+            break
+            
+        if command.get("type") == "SET_LED":
+            state = command["state"]
+            
+            if state == "on":
+                led.on()
+            elif state == "off":
+                led.off()
+                
+            with state_lock:
+                system_state["led_state"] = state
+                system_state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+09:00")
+                
+        command_queue.task_done()
+
+```
+
+`templates/index.html` (대시보드 뼈대)
+
+```html
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Raspberry Pi 환경 모니터</title>
+</head>
+<body>
+    <main>
+        <h1>Raspberry Pi 환경 모니터</h1>
+        <p>온도: <strong id="temperature">--</strong> °C</p>
+        <p>습도: <strong id="humidity">--</strong> %</p>
+        <p>센서: <span id="sensor-status">INIT</span></p>
+        <p>갱신: <time id="updated-at">--</time></p>
+        <button data-state="on">LED ON</button>
+        <button data-state="off">LED OFF</button>
+        <p id="message" aria-live="polite"></p>
+    </main>
+    <script src="/static/dashboard.js"></script>
+</body>
+</html>
+
+```
+
+`static/dashboard.js` (화면 데이터 갱신 및 API 호출)
+
+```javascript
+function showMessage(msg) {
+    document.querySelector("#message").textContent = msg;
+}
+
+async function refreshStatus() {
+    try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        
+        document.querySelector("#temperature").textContent = data.temperature ?? "--";
+        document.querySelector("#humidity").textContent = data.humidity ?? "--";
+        document.querySelector("#sensor-status").textContent = data.sensor_status;
+        document.querySelector("#updated-at").textContent = data.updated_at ?? "--";
+    } catch (error) {
+        showMessage("연결 오류: " + error.message);
+    }
+}
+
+async function poll() {
+    await refreshStatus();
+    window.setTimeout(poll, 2000);
+}
+
+async function setLed(state) {
+    try {
+        const response = await fetch("/api/led", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({state})
+        });
+        const result = await response.json();
+        
+        if (!response.ok) {
+            throw new Error(result.error ?? "request failed");
+        }
+        
+        showMessage("명령 접수: " + state);
+        await refreshStatus();
+    } catch (error) {
+        showMessage("제어 실패: " + error.message);
+    }
+}
+
+document.querySelectorAll("[data-state]").forEach(button => {
+    button.addEventListener("click", () => {
+        setLed(button.dataset.state);
+    });
+});
+
+poll();
+
+```
 
 ### 4.3 원격 제어 시연 (MANUAL 모드에서의 작동 결과)
 * 자바스크립트 코드에서 `[data-state]` 속성을 가진 LED 버튼에 클릭 이벤트를 연결하고, 클릭 시 `setLed(state)` 함수가 실행되어 `POST` 방식으로 서버에 제어 JSON 문자열을 전송하도록 구성한다.
@@ -182,8 +403,6 @@
 <img width="655" height="652" alt="image" src="https://github.com/user-attachments/assets/be51d427-7b95-4b48-b2bc-98da9a16939b" />
 <img width="374" height="268" alt="image" src="https://github.com/user-attachments/assets/4d43d7e5-05bd-44e1-985e-e3b4d1fea919" />
 
-> 대시보드 원격 제어 시연 및 장치 동작(브라우저 상의 버튼 클릭 시 메시지, 켜지거나 꺼진 실제 LED 상태 사진)
-> JS 이벤트 연결 코드
 
 ### 4.4 시스템 관찰 기능(요청 로그 기록)
 * 시스템 문제 발생 시 추적을 돕기 위해 최소한의 핵심 정보를 남기는 로깅 기능을 서버 코드에 추가한다.
@@ -192,8 +411,6 @@
 
 <img width="558" height="122" alt="image" src="https://github.com/user-attachments/assets/28d719f6-9481-46cc-9ce7-adf46462d4bb" />
 
-> 로깅 훅 구현 코드 및 실행 중인 로그 콘솔 창  
-> before_request, after_request 구현부 및 라즈베리파이 터미널에 INFO:root 형태로 찍히는 접속 로그 화면
 
 ### 4.5 장애 시험 및 자동 복구 (큐 가득 참, 모드 충돌, 서버 중단)
 * 네트워크 서비스의 신뢰성을 확인하기 위해 세 가지 상황을 의도적으로 발생시켜 서버 방어와 복구 로직을 점검한다.
@@ -209,9 +426,4 @@
 <img width="356" height="256" alt="image" src="https://github.com/user-attachments/assets/1dd5086d-6109-477a-b800-2769ce3f5d9a" />
 <img width="330" height="32" alt="image" src="https://github.com/user-attachments/assets/f32bf918-dd2f-457e-98ee-5c1d6ee58f61" />
 
-> 409 / 503 에러 응답 코드 발생 캡처 및 서버 다운 시의 대시보드 에러 출력 -> 서버 재가동 후 데이터 갱신 완료 화면
-
-
-<img width="623" height="168" alt="image" src="https://github.com/user-attachments/assets/4ab0c41d-519f-45ff-8035-fe2d9db5a5b6" />
-
-<img width="499" height="140" alt="image" src="https://github.com/user-attachments/assets/f238d506-340d-4c31-b2ca-790477294df1" />
+> 409 에러 응답 코드 발생 캡처 -> 서버 재가동 후 데이터 갱신 완료 화면
