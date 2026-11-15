@@ -16,7 +16,7 @@
 * **데이터베이스:** 10주차 실습에서 구성한 SQLite DB 재사용
 
 <img width="1137" height="709" alt="image" src="https://github.com/user-attachments/assets/66b8a9c7-f7a3-4d7f-8807-9f160ccf1eba" />
->  **[1: 회로 구성]**  
+[1: 회로 구성]
 
 | 부품명 (모듈) | 라즈베리파이 핀 위치 | 빵판(브레드보드) 위치 | 연결 상세 및 비고 |
 | --- | --- | --- | --- |
