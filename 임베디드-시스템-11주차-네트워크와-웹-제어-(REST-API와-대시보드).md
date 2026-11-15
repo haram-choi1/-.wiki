@@ -106,9 +106,11 @@
 * 같은 네트워크에 연결된 노트북 등 다른 기기에서 `ping 192.168.x.x`로 네트워크 도달 여부를 점검하고, `curl` 명령어를 통해 HTTP 통신 가능 여부를 사전 점검한다.
 
 <img width="257" height="20" alt="image" src="https://github.com/user-attachments/assets/668ff736-6ed6-4d2b-a367-42a56cfb54b3" />
+
 > 터미널 IP 확인 및 접속 점검 화면
 
 <img width="787" height="221" alt="image" src="https://github.com/user-attachments/assets/d9857852-9519-4040-8b3c-2d8c1296ec92" />
+
 > 라즈베리파이 IP 확인 명령어 실행 결과 및 노트북 터미널에서 ping, curl을 날려본 결과 화면
 
 ### 3.2 미션 1: `/health`, `/api/status` 구현 및 localhost 테스트
@@ -117,6 +119,7 @@
 * 구현 완료 후 라즈베리파이 내부 터미널에서 `curl http://127.0.0.1:5000/api/status`를 호출하여 정상 응답을 확인한다.
 
 <img width="749" height="700" alt="image" src="https://github.com/user-attachments/assets/f8cebd79-1f0c-4e83-8961-5432ae467235" />
+
 > /health 및 /api/status 코드 구현과 로컬 테스트 결과 화면
 > Flask 라우팅 코드 부분 및 라즈베리파이 로컬(127.0.0.1) 터미널에서 curl 실행 시 응답받은 JSON 화면
 
@@ -125,6 +128,7 @@
 * 같은 Wi-Fi에 연결된 노트북 브라우저 또는 터미널(curl)에서 `http://[라즈베리파이IP]:5000/api/status`로 접속하여 외부 통신이 정상적으로 이루어짐을 확인한다.
 
 <img width="622" height="307" alt="image" src="https://github.com/user-attachments/assets/6169e7e0-55ae-4544-842e-e3b52499e880" />
+
 >  app.run 설정 및 노트북 외부 접속 테스트
 > host="0.0.0.0" 설정 코드 및 외부 노트북 브라우저/터미널에서 IP 주소로 접속해 확인한 결과 화면
 
@@ -136,9 +140,11 @@
 * **비교 검증:** 노트북 터미널에서 `curl -s http://[라즈베리파이IP]:5000/api/readings?limit=5 | python -m json.tool` 명령어를 사용해 응답받은 JSON 데이터를 들여쓰기 형태로 출력한다. 이 결과가 DB 브라우저 프로그램 등으로 직접 조회한 SQLite 최신 5행 레코드와 정확히 일치하는지 교차 확인한다.
 
 <img width="626" height="527" alt="image" src="https://github.com/user-attachments/assets/5cea2a90-bff7-4652-8aef-dec6096a338c" />
+
 > /api/readings 구현 및 SQLite 데이터 비교 결과 화면
 
 <img width="545" height="160" alt="image" src="https://github.com/user-attachments/assets/cdbd24eb-a581-41e3-bfd9-d44e11f2ea74" />
+
 > DB 조회 라우팅 코드, 터미널에서 curl limit=5로 받아온 JSON 출력 결과, 실제 SQLite DB 테이블의 최신 5행 데이터 비교
 
 ---
