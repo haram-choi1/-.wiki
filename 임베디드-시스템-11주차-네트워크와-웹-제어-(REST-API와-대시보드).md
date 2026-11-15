@@ -620,8 +620,23 @@ def log_request(response):
   * 브라우저의 비동기 `fetch`가 통신에 실패하여, 대시보드 화면 하단에 '연결 오류' 메시지가 올바르게 출력되는지 확인한다.
   * 다시 Flask 서버를 재가동한다. 이때 브라우저에서 '새로고침(F5)'을 누르지 않더라도, `dashboard.js`에 구현된 2초 주기 폴링(Polling)이 스스로 서버와 재연결하여 최신 데이터를 받아오고 에러 화면이 정상 갱신 상태로 자동 복구됨을 확인한다.
 
-> 📸 **[실습 인증 사진 14: 장애 재현 및 복구 결과 캡처]**  
-> *(400 입력 에러 응답, 409 모드 충돌 응답 화면, 서버 중단 시 발생한 대시보드 오류 화면, 서버 재가동 후 정상 복구된 대시보드 화면 캡처 모음)*
+> 장애 재현 및 복구 결과 캡처 
+
+<img width="795" height="31" alt="image" src="https://github.com/user-attachments/assets/0e31c53f-21c5-4550-ac41-7daeb6317c52" />
+
+> 400 입력 에러 응답
+
+<img width="468" height="36" alt="image" src="https://github.com/user-attachments/assets/6c16bde9-e398-44b9-9168-3c39da523ad4" />
+
+> 409 모드 충돌 응답 화면
+
+<img width="341" height="257" alt="image" src="https://github.com/user-attachments/assets/1a67cead-c09c-4f12-abd9-5a3a2a33ffbe" />
+
+> 서버 중단 시 발생한 대시보드 오류 화면
+
+<img width="325" height="217" alt="image" src="https://github.com/user-attachments/assets/f7884049-67e5-4d82-b4a9-8f77b43a5a0f" />
+
+> 서버 재가동 후 정상 복구된 대시보드 화면 캡처
 
 
 
