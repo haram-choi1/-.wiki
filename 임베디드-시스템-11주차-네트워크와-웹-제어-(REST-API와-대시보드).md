@@ -113,58 +113,159 @@
 
 > 라즈베리파이 IP 확인 명령어 실행 결과 및 노트북 터미널에서 ping, curl을 날려본 결과 화면
 
+---
+
 ### 3.2 미션 1: `/health`, `/api/status` 구현 및 localhost 테스트
+
 * **/health 라우팅:** 가장 기본적인 Flask 앱을 생성하고, `GET /health` 요청 시 `{"status": "ok", "service": "embedded-web"}` 형태의 JSON 데이터와 상태 코드 200을 반환하도록 구현한다.
 * **/api/status 구현:** 라즈베리파이 장치의 현재 센서 및 LED 상태(`system_state`)를 반환한다. 센서 수집 스레드 등과 자원을 공유하므로 동시성 문제를 방지하기 위해 `threading.Lock`(`state_lock`)을 사용한다. `with state_lock:` 구문 안에서 공유 딕셔너리의 사본(snapshot)을 안전하게 만든 뒤 `jsonify`로 반환한다.
-* 구현 완료 후 라즈베리파이 내부 터미널에서 `curl http://127.0.0.1:5000/api/status`를 호출하여 정상 응답을 확인한다.
+* 구현 완료 후 라즈베리파이 내부 터미널에서 `curl [http://127.0.0.1:5000/api/status](http://127.0.0.1:5000/api/status)`를 호출하여 정상 응답을 확인한다.
 
-<img width="749" height="700" alt="image" src="https://github.com/user-attachments/assets/f8cebd79-1f0c-4e83-8961-5432ae467235" />
+```python
+# [미션 1] 서버 연결 확인용 API
+@app.get("/health")
+def health():
+    return jsonify(status="ok", service="embedded-web"), 200
 
-> /health 및 /api/status 코드 구현과 로컬 테스트 결과 화면
-> Flask 라우팅 코드 부분 및 라즈베리파이 로컬(127.0.0.1) 터미널에서 curl 실행 시 응답받은 JSON 화면
+# [미션 1] 센서 스냅샷 조회 API
+@app.get("/api/status")
+def api_status():
+    with state_lock:
+        snapshot = system_state.copy()
+    return jsonify(snapshot), 200
+
+```
+
+<img width="636" height="214" alt="image" src="https://github.com/user-attachments/assets/0b81277f-e3dd-4022-a4a3-5bc5e73f5be3" />
+
 
 ### 3.3 미션 2: 외부 기기(노트북 브라우저/curl) 접속 테스트
+
 * 기본적으로 Flask 개발 서버는 로컬(127.0.0.1) 접속만 허용한다. 외부 기기에서 접속할 수 있도록 메인 실행부에서 `app.run(host="0.0.0.0", port=5000, debug=False)`로 설정하여 모든 인터페이스에서의 수신을 허용한다.
 * 같은 Wi-Fi에 연결된 노트북 브라우저 또는 터미널(curl)에서 `http://[라즈베리파이IP]:5000/api/status`로 접속하여 외부 통신이 정상적으로 이루어짐을 확인한다.
 
-<img width="622" height="307" alt="image" src="https://github.com/user-attachments/assets/6169e7e0-55ae-4544-842e-e3b52499e880" />
+```python
+if __name__ == "__main__":
+    # 0.0.0.0으로 바인딩하여 노트북/스마트폰 등 외부 접속 허용
+    app.run(host="0.0.0.0", port=5000, debug=False)
 
->  app.run 설정 및 노트북 외부 접속 테스트
-> host="0.0.0.0" 설정 코드 및 외부 노트북 브라우저/터미널에서 IP 주소로 접속해 확인한 결과 화면
+```
+<img width="614" height="208" alt="image" src="https://github.com/user-attachments/assets/1457e3a8-67c4-403d-b755-9024c1d68045" />
+
 
 ### 3.4 미션 3: `/api/readings` API 응답과 SQLite 최신 기록 비교
+
 * **DB 조회 API 구현:** `GET /api/readings`를 구현하여 SQLite 데이터베이스에 저장된 센서 최신 기록을 JSON 배열 형식으로 반환한다.
-  * 트랜잭션 관리를 위해 `with sqlite3.connect("sensors.db")` 구문을 사용하고, 열 이름으로 값을 읽기 위해 `conn.row_factory = sqlite3.Row`를 설정한다.
-  * `request.args.get("limit")`으로 조회 행 수를 받되, 서버 보호를 위해 `min()` 함수를 사용해 한 번에 최대 100행까지만 반환하도록 상한을 강제한다.
-  * SQL 인젝션을 막기 위해 매개변수 바인딩(`LIMIT ?`, `(limit,)`) 방식으로 쿼리를 실행한다.
+* 트랜잭션 관리를 위해 `with sqlite3.connect("sensors.db")` 구문을 사용하고, 열 이름으로 값을 읽기 위해 `conn.row_factory = sqlite3.Row`를 설정한다.
+* `request.args.get("limit")`으로 조회 행 수를 받되, 서버 보호를 위해 `min()` 함수를 사용해 한 번에 최대 100행까지만 반환하도록 상한을 강제한다.
+* SQL 인젝션을 막기 위해 매개변수 바인딩(`LIMIT ?`, `(limit,)`) 방식으로 쿼리를 실행한다.
+
+
 * **비교 검증:** 노트북 터미널에서 `curl -s http://[라즈베리파이IP]:5000/api/readings?limit=5 | python -m json.tool` 명령어를 사용해 응답받은 JSON 데이터를 들여쓰기 형태로 출력한다. 이 결과가 DB 브라우저 프로그램 등으로 직접 조회한 SQLite 최신 5행 레코드와 정확히 일치하는지 교차 확인한다.
 
-<img width="626" height="527" alt="image" src="https://github.com/user-attachments/assets/5cea2a90-bff7-4652-8aef-dec6096a338c" />
+```python
+# [미션 3] SQLite DB 최근 기록 조회 API
+@app.get("/api/readings")
+def api_readings():
+    # 조회 상한선을 최대 100으로 제한 (기본값 20)
+    limit = min(request.args.get("limit", 20, type=int), 100)
 
-> /api/readings 구현 및 SQLite 데이터 비교 결과 화면
+    with sqlite3.connect("sensors.db") as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("""
+            SELECT timestamp, temperature, humidity, status
+            FROM readings
+            ORDER BY timestamp DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        
+    return jsonify([dict(row) for row in rows])
 
-<img width="545" height="160" alt="image" src="https://github.com/user-attachments/assets/cdbd24eb-a581-41e3-bfd9-d44e11f2ea74" />
+```
 
-> DB 조회 라우팅 코드, 터미널에서 curl limit=5로 받아온 JSON 출력 결과, 실제 SQLite DB 테이블의 최신 5행 데이터 비교
+<img width="627" height="64" alt="image" src="https://github.com/user-attachments/assets/cde426bb-6ec1-4cab-8ba5-c10a4d2d3b93" />
+
+<img width="565" height="169" alt="image" src="https://github.com/user-attachments/assets/724c3126-9893-4308-a9e7-053f905060d7" />
 
 ---
 
-## 4. [2차시 실습] 대시보드 연동과 안전한 원격 제어
-
 ### 4.1 대시보드 화면(GET /) 반환 및 상태 폴링(Polling) 구현
+
 * Flask 코드(`app.py`)에 `@app.get("/")` 라우트를 추가하여 클라이언트가 루트 주소 접속 시 `render_template("index.html")`을 통해 대시보드 화면을 반환하도록 설정한다.
 * `index.html`에는 온도, 습도, 센서 상태, 갱신 시각을 표시할 태그와 `id` 속성을 정의하고, 제어를 위한 LED 버튼(`data-state`)을 배치한다.
 * 프론트엔드 동작을 위해 `dashboard.js`에서 비동기 함수인 `async/await` 문법과 `fetch("/api/status")`를 사용하여 서버의 상태 데이터를 가져온 뒤, `querySelector`를 통해 화면(DOM)의 텍스트 값을 역동적으로 갱신한다.
 * 다수의 웹 요청이 중복되어 쌓이지 않도록, 이전 조회가 완전히 끝난 후 `window.setTimeout`을 활용해 2초마다 다음 조회를 시작하는 고정 주기 폴링(Polling) 구조로 구현한다.
 
-<img width="1279" height="799" alt="image" src="https://github.com/user-attachments/assets/11bc284d-dfe5-48b6-99e7-68a390219538" />
+```python
+# app.py (라우팅 코드)
+@app.get("/")
+def dashboard():
+    return render_template("index.html")
 
-> HTML/JS 코드 구현 및 브라우저 초기 대시보드 화면  
+```
 
-<img width="703" height="343" alt="image" src="https://github.com/user-attachments/assets/c803a1a3-5fb0-40da-9ed4-d2f854c671cc" />
-<img width="726" height="659" alt="image" src="https://github.com/user-attachments/assets/3ec966aa-94b9-4e9b-ac0d-a4cc0341dd22" />
+```html
+<!-- templates/index.html (대시보드 뼈대) -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Raspberry Pi 환경 모니터</title>
+</head>
+<body>
+    <main>
+        <h1>Raspberry Pi 환경 모니터</h1>
+        <p>온도: <strong id="temperature">--</strong> °C</p>
+        <p>습도: <strong id="humidity">--</strong> %</p>
+        <p>센서: <span id="sensor-status">INIT</span></p>
+        <p>갱신: <time id="updated-at">--</time></p>
+        <button data-state="on">LED ON</button>
+        <button data-state="off">LED OFF</button>
+        <p id="message" aria-live="polite"></p>
+    </main>
+    <script src="/static/dashboard.js"></script>
+</body>
+</html>
 
-> app.py 라우팅 코드, index.html 뼈대, dashboard.js 상태 갱신/폴링 코드 및 접속 화면
+```
+
+```javascript
+// static/dashboard.js (상태 갱신 및 폴링 코드)
+function showMessage(msg) {
+    document.querySelector("#message").textContent = msg;
+}
+
+// 서버 상태를 비동기로 조회
+async function refreshStatus() {
+    try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        
+        // 화면 글씨 (DOM) 업데이트
+        document.querySelector("#temperature").textContent = data.temperature ?? "--";
+        document.querySelector("#humidity").textContent = data.humidity ?? "--";
+        document.querySelector("#sensor-status").textContent = data.sensor_status;
+        document.querySelector("#updated-at").textContent = data.updated_at ?? "--";
+    } catch (error) {
+        showMessage("연결 오류: " + error.message);
+    }
+}
+
+// 2초마다 무한 반복(폴링)
+async function poll() {
+    await refreshStatus();
+    window.setTimeout(poll, 2000);
+}
+
+poll();
+
+```
+
+<img width="767" height="478" alt="image" src="https://github.com/user-attachments/assets/fdd21d00-937f-4384-bd9a-3235e95ca7fe" />> 
+
 
 ### 4.2 LED 제어 API(POST `/api/led`) 입력 검증 및 Queue 연동
 * 클라이언트의 제어 명령을 수신하기 위해 `POST /api/led` 라우트를 구현한다.
@@ -575,7 +676,6 @@ def log_request(response):
 3. **보안 및 오류 처리 (Security & Error):**
    * `app.run`에서 `debug=False`를 적용했다.
    * 잘못된 입력, 모드 충돌, 큐 포화 상태 등에 대해 서버가 다운되지 않고 각각 `400`, `409`, `503`과 같이 명확한 HTTP 에러 상태 코드와 JSON 에러 메시지를 반환하도록 예외 처리를 완료했다.
-```
 
 ## 7. 통합 시연, 장애 복구 시험 및 3각 교차 검증 (실행 증거)
 
