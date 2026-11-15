@@ -37,6 +37,8 @@
 ### 1.3 개발 환경 및 디렉토리 구조
 웹 프레임워크인 Flask를 사용하여 서버를 구축하며, Flask의 렌더링 규칙에 맞춰 정해진 이름의 디렉토리를 생성하고 파일을 배치한다. 
 
+<img width="223" height="143" alt="image" src="https://github.com/user-attachments/assets/75c0d965-0dd4-4bab-84ff-99ee7ee307d9" />
+
 ```text
 프로젝트 폴더/
 ├── app.py                 # (서버 메인 코드) 파이썬 메인 스크립트 및 라우팅 로직
@@ -50,5 +52,8 @@
 
 * **실행 위치 구분:** `app.py`와 `device_worker.py`는 라즈베리파이 기기 내부(백엔드)에서 실행된다. 반면 `templates/`와 `static/` 디렉토리 안의 3개 파일(HTML, CSS, JS)은 클라이언트가 접속할 때 브라우저로 다운로드되어 사용자 기기 측(프론트엔드)에서 실행된다.
 ```
+<img width="623" height="168" alt="image" src="https://github.com/user-attachments/assets/4ab0c41d-519f-45ff-8035-fe2d9db5a5b6" />
 
 ---
+
+<img width="499" height="140" alt="image" src="https://github.com/user-attachments/assets/f238d506-340d-4c31-b2ca-790477294df1" />
