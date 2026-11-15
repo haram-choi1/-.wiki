@@ -163,6 +163,7 @@
 
 <img width="703" height="343" alt="image" src="https://github.com/user-attachments/assets/c803a1a3-5fb0-40da-9ed4-d2f854c671cc" />
 <img width="726" height="659" alt="image" src="https://github.com/user-attachments/assets/3ec966aa-94b9-4e9b-ac0d-a4cc0341dd22" />
+
 > app.py 라우팅 코드, index.html 뼈대, dashboard.js 상태 갱신/폴링 코드 및 접속 화면
 
 ### 4.2 LED 제어 API(POST `/api/led`) 입력 검증 및 Queue 연동
@@ -179,17 +180,20 @@
 * 명령이 API 서버와 Queue를 거쳐 장치 제어 워커에 도달하면, 라즈베리파이의 GPIO17 핀 제어로 이어져 실제 LED가 켜지고 꺼진다. 명령 전송 직후 다음 폴링 주기에 의해 화면상의 상태도 일치하게 갱신된다.
 
 <img width="655" height="652" alt="image" src="https://github.com/user-attachments/assets/be51d427-7b95-4b48-b2bc-98da9a16939b" />
+<img width="374" height="268" alt="image" src="https://github.com/user-attachments/assets/4d43d7e5-05bd-44e1-985e-e3b4d1fea919" />
 
-> 대시보드 원격 제어 시연 및 장치 동작 사진
-> JS 이벤트 연결 코드, 브라우저 상의 버튼 클릭 시 메시지, 켜지거나 꺼진 실제 LED 상태 사진
+> 대시보드 원격 제어 시연 및 장치 동작(브라우저 상의 버튼 클릭 시 메시지, 켜지거나 꺼진 실제 LED 상태 사진)
+> JS 이벤트 연결 코드
 
 ### 4.4 시스템 관찰 기능(요청 로그 기록)
 * 시스템 문제 발생 시 추적을 돕기 위해 최소한의 핵심 정보를 남기는 로깅 기능을 서버 코드에 추가한다.
 * `@app.before_request`를 사용해 단조 시계(`monotonic`)로 요청이 들어온 시작 시각을 기록한다.
 * `@app.after_request`에서 처리 완료 시각의 차이(경과 밀리초)를 계산하고, 파이썬 내장 `logging` 모듈을 사용하여 요청 메서드, 경로, 응답 상태 코드, 소요 시간을 콘솔에 출력(`INFO` 레벨)하도록 설정한다.
 
-> 📸 **[캡처 삽입 위치 9: 로깅 훅 구현 코드 및 실행 중인 로그 콘솔 창]**  
-> *(before_request, after_request 구현부 및 라즈베리파이 터미널에 INFO:root 형태로 찍히는 접속 로그 캡처)*
+<img width="558" height="122" alt="image" src="https://github.com/user-attachments/assets/28d719f6-9481-46cc-9ce7-adf46462d4bb" />
+
+> 로깅 훅 구현 코드 및 실행 중인 로그 콘솔 창  
+> before_request, after_request 구현부 및 라즈베리파이 터미널에 INFO:root 형태로 찍히는 접속 로그 화면
 
 ### 4.5 장애 시험 및 자동 복구 (큐 가득 참, 모드 충돌, 서버 중단)
 * 네트워크 서비스의 신뢰성을 확인하기 위해 세 가지 상황을 의도적으로 발생시켜 서버 방어와 복구 로직을 점검한다.
@@ -197,8 +201,15 @@
   2. **대기열 공간 부족 (503 Service Unavailable):** 과도한 제어 요청으로 `command_queue`가 가득 차서 `Full` 예외가 발생할 경우, 서버가 중단되지 않고 `503` 에러를 반환하여 안전하게 요쳥을 무시한다.
   3. **서버 중단 및 자동 복구:** Flask 서버의 실행을 강제로 중단하면 브라우저의 `fetch` 통신이 실패하며 예외(Catch)가 발생해 화면 하단에 연결 오류 메시지가 표시된다. 이후 다시 서버를 켜면, 별도의 새로고침 없이 2초 주기의 백그라운드 폴링이 작동하여 화면 갱신이 원래대로 자동 복구됨을 확인한다.
 
-> 📸 **[캡처 삽입 위치 10: 장애 상황 발생 응답 메시지 및 서버 복구 확인 화면]**  
-> *(409 / 503 에러 응답 코드 발생 캡처 및 서버 다운 시의 대시보드 에러 출력 -> 서버 재가동 후 데이터 갱신 완료 화면 캡처)*
+<img width="363" height="254" alt="image" src="https://github.com/user-attachments/assets/18f86a81-6762-46c9-b082-54fd6e3ec6de" />
+<img width="350" height="235" alt="image" src="https://github.com/user-attachments/assets/173024f3-db56-4b4d-8f35-9ad924562f19" />
+
+> 장애 상황 발생 응답 메시지 및 서버 복구 확인 화면 
+
+<img width="356" height="256" alt="image" src="https://github.com/user-attachments/assets/1dd5086d-6109-477a-b800-2769ce3f5d9a" />
+<img width="330" height="32" alt="image" src="https://github.com/user-attachments/assets/f32bf918-dd2f-457e-98ee-5c1d6ee58f61" />
+
+> 409 / 503 에러 응답 코드 발생 캡처 및 서버 다운 시의 대시보드 에러 출력 -> 서버 재가동 후 데이터 갱신 완료 화면
 
 
 <img width="623" height="168" alt="image" src="https://github.com/user-attachments/assets/4ab0c41d-519f-45ff-8035-fe2d9db5a5b6" />
