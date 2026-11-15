@@ -552,6 +552,7 @@ def log_request(response):
     return response
 ```
 
+<img width="515" height="31" alt="image" src="https://github.com/user-attachments/assets/0cff62a7-14bc-4f6b-bda0-3aeaa0e2a168" />
 
 > 로깅 훅(Hook) 구현 코드 및 터미널 로그 출력(`INFO:root:GET /api/status 200...`) 화면
 
