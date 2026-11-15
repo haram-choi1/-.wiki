@@ -427,3 +427,153 @@ poll();
 <img width="330" height="32" alt="image" src="https://github.com/user-attachments/assets/f32bf918-dd2f-457e-98ee-5c1d6ee58f61" />
 
 > 409 에러 응답 코드 발생 캡처 -> 서버 재가동 후 데이터 갱신 완료 화면
+
+
+## 5. 안전한 원격 LED 제어와 모드 충돌·예외 처리
+
+### 5.1 AUTO / MANUAL 제어 모드 정책과 단일 워커 아비트레이션
+* 원격 제어 환경에서는 다수의 웹 요청 스레드와 기기 내부의 자동 제어 스레드가 동시에 GPIO 핀에 접근할 위험이 있다. 여러 스레드가 하드웨어를 동시 제어하면 경쟁 상태(Race Condition)가 발생하여 장치 오작동이 일어난다.
+* 이를 방지하기 위해 LED 하드웨어 제어는 오직 '단일 워커 스레드(`device_worker.py`)' 하나가 전담(아비트레이션)하도록 설계한다. 웹 서버는 직접 핀을 제어하지 않고 큐(Queue)에 명령서만 넣는 방식으로 역할을 분리한다.
+* 또한, 제어 모드를 분리하여 권한 충돌을 막는다. 
+  * **AUTO 모드:** 온도 등의 임계값 규칙이 LED를 결정하며 브라우저의 원격 제어는 거부된다.
+  * **MANUAL 모드:** 자동 제어 규칙은 일시 중지되고 브라우저의 제어 명령이 실행된다.
+
+### 5.2 [실습] 입력값 화이트리스트 검증 및 제어 Queue 연동 (`/api/led`)
+
+* 클라이언트의 명령을 수신하는 `POST /api/led` 라우트를 구현한다.
+* 보안을 위해 클라이언트가 보낸 JSON 본문의 `state` 값을 추출한 뒤, 허용 목록(`"on"`, `"off"`)에 포함되는지 확인하는 화이트리스트 검증을 가장 먼저 수행한다. 허용되지 않은 값(예: `"blink"`)일 경우 `400 Bad Request`를 반환하여 입구에서 차단한다.
+* 검증을 통과한 유효한 명령은 딕셔너리(`SET_LED`)로 포장되어 `command_queue.put`을 통해 백그라운드 대기열에 들어가며, 클라이언트에게는 즉시 `202 Accepted`(접수 완료)를 반환하는 비동기 구조로 동작한다.
+
+```python
+# app.py 내부 제어 요청 처리 로직 (입력 검증 및 Queue 연동)
+@app.post("/api/led")
+def api_led():
+    body = request.get_json(silent=True) or {}
+    state = body.get("state")
+    
+    # 화이트리스트 기반 입력값 검증
+    if state not in {"on", "off"}:
+        return jsonify(error="state must be on or off"), 400
+        
+    with state_lock:
+        snapshot = system_state.copy()
+        
+    # (모드 검증 로직은 5.3 참조)
+    if snapshot["mode"] != "MANUAL":
+        return jsonify(error="manual mode required"), 409
+        
+    # 명령 객체 생성
+    command = {
+        "type": "SET_LED",
+        "state": state,
+        "source": "browser"
+    }
+    
+    # Queue 투입 및 접수 완료 응답
+    try:
+        command_queue.put(command, timeout=0.2)
+        return jsonify(accepted=True), 202
+    except Full:
+        return jsonify(error="command queue full"), 503
+
+```
+
+### 5.3 [실습] 모드 충돌(409) 및 Queue 포화(503) 방어 코드 고도화
+
+* 악의적이거나 과도한 요청으로부터 서버를 보호하기 위해 예외 처리(방어 코드)를 추가한다.
+* **모드 충돌 방어:** 명령을 큐에 넣기 전, 현재 상태의 `mode`가 `MANUAL`인지 확인한다. 만약 `AUTO` 모드라면 명령을 거부하고 `409 Conflict` 상태 코드를 반환한다.
+* **큐 포화 방어:** 큐의 최대 크기(maxsize)가 가득 차서 더 이상 명령을 수용할 수 없을 때 발생하는 `Full` 예외를 `try-except`문으로 잡아내어, 서버 다운을 막고 `503 Service Unavailable` 상태 코드로 응답한다.
+
+### 5.4 [실습] 브라우저 제어 버튼 이벤트 연결 및 명령 전송
+
+* 프론트엔드(`dashboard.js`)에서 사용자가 대시보드의 `LED ON`, `LED OFF` 버튼을 클릭할 때 작동하는 이벤트를 구현한다.
+* `setLed(state)` 함수를 정의하여 `fetch`를 통해 서버의 `/api/led` 경로로 `POST` 요청(JSON 데이터)을 전송한다.
+* 요청 결과가 성공(`200~299`)이면 화면 하단에 명령 접수 메시지를 띄우고, 즉시 `refreshStatus()`를 호출하여 변경된 상태를 대시보드 화면에 바로 반영한다.
+
+```javascript
+// static/dashboard.js 내부 제어 명령 전송 및 이벤트 연결 로직
+async function setLed(state) {
+    try {
+        const response = await fetch("/api/led", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({state})
+        });
+        const result = await response.json();
+        
+        // 서버가 400, 409, 503 등의 에러를 반환했을 때 예외 발생
+        if (!response.ok) {
+            throw new Error(result.error ?? "request failed");
+        }
+        
+        // 정상 접수 시 메시지 출력 후 화면 즉시 갱신
+        showMessage("명령 접수: " + state);
+        await refreshStatus();
+    } catch (error) {
+        showMessage("제어 실패: " + error.message);
+    }
+}
+
+// HTML의 모든 data-state 속성 버튼에 클릭 이벤트 부착
+document.querySelectorAll("[data-state]").forEach(button => {
+    button.addEventListener("click", () => {
+        setLed(button.dataset.state);
+    });
+});
+
+```
+
+## 6. 시스템 관찰 가능성(로깅), 보안 경계 및 코드 점검
+
+### 6.1 [실습] 요청 처리 시간 측정 및 구조화 로깅 구현
+* 시스템에 문제가 발생했을 때 원인을 추적(디버깅)하려면 최소한의 핵심 정보가 담긴 로그(Log)가 필요하다.
+* Flask의 요청 전후 훅(Hook)인 `@app.before_request`와 `@app.after_request`를 활용하여 모든 HTTP 요청의 처리 과정을 기록한다.
+* 파이썬의 단조 시계(`time.monotonic()`)를 사용해 요청이 들어온 순간의 시각을 `g.started`에 저장하고, 응답이 나갈 때 경과 시간(ms)을 계산한다. 이후 `logging` 모듈을 통해 요청 메서드, 경로, 상태 코드, 소요 시간을 터미널에 출력한다.
+
+```python
+# app.py 내부 로깅 설정 및 시간 측정 훅(Hook) 구현 코드
+import logging
+from time import monotonic
+from flask import g
+
+# 터미널에 접속 기록을 남기기 위한 INFO 레벨 설정
+logging.basicConfig(level=logging.INFO)
+
+@app.before_request
+def start_timer():
+    # 요청 처리 시작 전 시각 기록
+    g.started = monotonic()
+
+@app.after_request
+def log_request(response):
+    # 밀리초(ms) 단위로 소요 시간 계산
+    elapsed_ms = (monotonic() - g.started) * 1000
+    logging.info("%s %s %s %.1fms", request.method, request.path, response.status_code, elapsed_ms)
+    return response
+```
+
+
+> 로깅 훅(Hook) 구현 코드 및 터미널 로그 출력(`INFO:root:GET /api/status 200...`) 화면
+
+### 6.2 임베디드 웹 서비스의 보안 경계와 운영 원칙
+* **사설 네트워크(LAN) 전용 운영:** Flask 서버 실행 시 `host="0.0.0.0"`으로 설정하면 기기의 모든 IP 접속을 허용하게 된다. 만약 라즈베리파이가 공인 인터넷에 다이렉트로 연결되어 있다면 외부 해커에게 통제권이 넘어갈 위험이 매우 크므로, 반드시 사설 공유기(라우터) 내부 네트워크에서만 동작하도록 제한해야 한다.
+* **디버그 모드 비활성화 (`debug=False`):** `debug=True` 상태에서 에러가 발생하면 클라이언트 화면에 파이썬 소스 코드나 환경 변수(비밀키 등)가 그대로 노출된다. 실서비스 배포 시에는 반드시 `debug=False`로 설정해야 한다.
+* **명령 실행 및 SQL 삽입 방어:** `os.system`이나 `subprocess` 등을 통한 임의의 쉘 명령 실행을 금지하고, 데이터베이스 접근 시에는 플레이스홀더(`?`)를 이용한 파라미터화 쿼리를 사용하여 SQL 인젝션 공격을 막는다.
+* **운영 환경 배포 고려사항:** Flask에 내장된 개발용 서버는 처리 성능과 보안에 한계가 있다. 실제 운영 환경에서는 Nginx 같은 역방향 프록시(Reverse Proxy)와 WSGI 서버(Gunicorn 등)를 연동하고, HTTPS 인증서를 적용하여 암호화 통신을 구성해야 한다.
+
+### 6.3 웹 코드(AI 생성 코드 포함) 3대 필수 점검 체크리스트 확인
+실습에서 작성한 전체 시스템 코드에 대하여 다음 3가지 핵심 안전 설계가 제대로 적용되었는지 자체 점검을 수행했다.
+
+1. **입력 검증 (Input Validation):**
+   * 클라이언트가 보내는 JSON 본문의 `state` 값이 화이트리스트(`"on"`, `"off"`)에 있는지 엄격히 검사한다.
+   * DB 조회 시 `limit` 파라미터가 과도하게 큰 값으로 들어오는 것을 막기 위해 `min(..., 100)`으로 최대 상한을 서버 측에서 강제 통제한다.
+2. **동시성 처리 (Concurrency):**
+   * 공유 자원인 `system_state`에 여러 스레드가 동시 접근할 때 데이터가 꼬이지 않도록 `Lock`을 걸어 스냅샷을 뜬다.
+   * SQLite 객체는 스레드 간 공유가 위험하므로, 각 HTTP 요청 라우트 안에서 `with sqlite3.connect()`를 사용해 독립적으로 연결하고 닫는다.
+   * 물리적 장치인 GPIO(LED)는 여러 요청이 동시에 제어하지 못하도록, 단일 장치 워커와 `Queue`를 이용해 한 번에 한 명씩(순차적으로) 실행되도록 설계했다.
+3. **보안 및 오류 처리 (Security & Error):**
+   * `app.run`에서 `debug=False`를 적용했다.
+   * 잘못된 입력, 모드 충돌, 큐 포화 상태 등에 대해 서버가 다운되지 않고 각각 `400`, `409`, `503`과 같이 명확한 HTTP 에러 상태 코드와 JSON 에러 메시지를 반환하도록 예외 처리를 완료했다.
+```
+
+
